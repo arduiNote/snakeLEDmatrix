@@ -1,0 +1,152 @@
+#include <Adafruit_NeoPixel.h>
+
+#define PIN        6
+#define WIDTH      16
+#define HEIGHT     16
+#define NUMPIXELS  WIDTH * HEIGHT
+
+#define JOY_X      A0
+#define JOY_Y      A1
+#define JOY_BTN    7
+
+Adafruit_NeoPixel matrix(NUMPIXELS, PIN, NEO_GRB + NEO_KHZ800);
+
+// Snake state
+int snakeX[256];
+int snakeY[256];
+int snakeLength = 3;
+int dirX = 1;
+int dirY = 0;
+
+// Food
+int foodX, foodY;
+
+// Timing
+unsigned long lastMove = 0;
+int moveInterval = 150;
+
+void setup() {
+  pinMode(JOY_BTN, INPUT_PULLUP);
+  matrix.begin();
+  matrix.setBrightness(50);
+  matrix.show();
+
+  randomSeed(analogRead(2));
+
+  // Init snake
+  for (int i = 0; i < snakeLength; i++) {
+    snakeX[i] = 5 - i;
+    snakeY[i] = 5;
+  }
+
+  spawnFood();
+}
+
+void loop() {
+  handleJoystick();
+
+  if (millis() - lastMove > moveInterval) {
+    lastMove = millis();
+    moveSnake();
+    drawSnake();
+  }
+}
+
+void handleJoystick() {
+  int xVal = analogRead(JOY_X);
+  int yVal = analogRead(JOY_Y);
+
+  if (xVal < 400 && dirX == 0) { dirX = -1; dirY = 0; }
+  else if (xVal > 600 && dirX == 0) { dirX = 1; dirY = 0; }
+  else if (yVal < 400 && dirY == 0) { dirX = 0; dirY = -1; }
+  else if (yVal > 600 && dirY == 0) { dirX = 0; dirY = 1; }
+}
+
+void moveSnake() {
+  // Move body
+  for (int i = snakeLength - 1; i > 0; i--) {
+    snakeX[i] = snakeX[i - 1];
+    snakeY[i] = snakeY[i - 1];
+  }
+
+  // Move head
+  snakeX[0] += dirX;
+  snakeY[0] += dirY;
+
+  // Wall collision
+  if (snakeX[0] < 0 || snakeX[0] >= WIDTH || snakeY[0] < 0 || snakeY[0] >= HEIGHT) {
+    gameOver();
+    return;
+  }
+
+  // Self collision
+  for (int i = 1; i < snakeLength; i++) {
+    if (snakeX[0] == snakeX[i] && snakeY[0] == snakeY[i]) {
+      gameOver();
+      return;
+    }
+  }
+
+  // Eat food
+  if (snakeX[0] == foodX && snakeY[0] == foodY) {
+    if (snakeLength < 256) snakeLength++;
+    spawnFood();
+  }
+}
+
+void drawSnake() {
+  matrix.clear();
+
+  // Draw food
+  matrix.setPixelColor(getIndex(foodX, foodY), matrix.Color(255, 0, 0));
+
+  // Draw snake
+  for (int i = 0; i < snakeLength; i++) {
+    if (i == 0)
+      matrix.setPixelColor(getIndex(snakeX[i], snakeY[i]), matrix.Color(0, 255, 0)); // head
+    else
+      matrix.setPixelColor(getIndex(snakeX[i], snakeY[i]), matrix.Color(0, 100, 0)); // body
+  }
+
+  matrix.show();
+}
+
+void spawnFood() {
+  bool valid = false;
+  while (!valid) {
+    foodX = random(0, WIDTH);
+    foodY = random(0, HEIGHT);
+    valid = true;
+    for (int i = 0; i < snakeLength; i++) {
+      if (snakeX[i] == foodX && snakeY[i] == foodY) {
+        valid = false;
+        break;
+      }
+    }
+  }
+}
+
+int getIndex(int x, int y) {
+  if (y % 2 == 0)
+    return y * WIDTH + x; // Even row
+  else
+    return y * WIDTH + (WIDTH - 1 - x); // Odd row (zigzag)
+}
+
+void gameOver() {
+  // Flash red screen
+  for (int i = 0; i < NUMPIXELS; i++) {
+    matrix.setPixelColor(i, matrix.Color(255, 0, 0));
+  }
+  matrix.show();
+  delay(2000);
+
+  // Reset game
+  snakeLength = 3;
+  dirX = 1; dirY = 0;
+  for (int i = 0; i < snakeLength; i++) {
+    snakeX[i] = 5 - i;
+    snakeY[i] = 5;
+  }
+  spawnFood();
+}
